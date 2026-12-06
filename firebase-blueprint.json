@@ -1,0 +1,496 @@
+{
+  "entities": {
+    "UserWallet": {
+      "title": "UserWallet",
+      "description": "Authenticated user profile and atomic wallet balance",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "isAnonymous": {
+          "type": "boolean"
+        },
+        "balance": {
+          "type": "number"
+        },
+        "totalDeposited": {
+          "type": "number"
+        },
+        "totalWithdrawn": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "isAnonymous",
+        "balance",
+        "totalDeposited",
+        "totalWithdrawn",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GamePeriod": {
+      "title": "GamePeriod",
+      "description": "Settled colour prediction round result for a specific mode and period ID",
+      "type": "object",
+      "properties": {
+        "periodId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayPeriod": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^[0-9]+$"
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["parity", "sapre", "bcone", "emred"]
+        },
+        "price": {
+          "type": "number"
+        },
+        "winningNumber": {
+          "type": "number"
+        },
+        "colors": {
+          "type": "array",
+          "description": "Winning colors for the drawn number (green, red, violet)"
+        },
+        "isOverride": {
+          "type": "boolean"
+        },
+        "settledBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "settledAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "periodId",
+        "displayPeriod",
+        "mode",
+        "price",
+        "winningNumber",
+        "colors",
+        "isOverride",
+        "settledBy",
+        "settledAt"
+      ]
+    },
+    "RoundOverride": {
+      "title": "RoundOverride",
+      "description": "Admin-configured next round winning number override per game mode",
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["parity", "sapre", "bcone", "emred"]
+        },
+        "nextWinningNumber": {
+          "type": "number"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["mode", "nextWinningNumber", "active", "updatedBy", "updatedAt"]
+    },
+    "BetOrder": {
+      "title": "BetOrder",
+      "description": "User prediction order linked to a period and atomic balance deduction",
+      "type": "object",
+      "properties": {
+        "betId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "periodId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayPeriod": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^[0-9]+$"
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["parity", "sapre", "bcone", "emred"]
+        },
+        "selectionType": {
+          "type": "string",
+          "enum": ["color", "number"]
+        },
+        "selectionValue": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "contractAmount": {
+          "type": "number"
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "totalAmount": {
+          "type": "number"
+        },
+        "fee": {
+          "type": "number"
+        },
+        "deliveryAmount": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "won", "lost"]
+        },
+        "payout": {
+          "type": "number"
+        },
+        "winningNumber": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "settledAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "betId",
+        "userId",
+        "periodId",
+        "displayPeriod",
+        "mode",
+        "selectionType",
+        "selectionValue",
+        "contractAmount",
+        "quantity",
+        "totalAmount",
+        "fee",
+        "deliveryAmount",
+        "status",
+        "payout",
+        "createdAt"
+      ]
+    },
+    "UpiDeposit": {
+      "title": "UpiDeposit",
+      "description": "User UPI recharge submission with 12-digit UTR for admin review",
+      "type": "object",
+      "properties": {
+        "depositId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userEmail": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "amount": {
+          "type": "number"
+        },
+        "utr": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 12,
+          "pattern": "^[0-9]{12}$"
+        },
+        "upiId": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "reviewedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "depositId",
+        "userId",
+        "userEmail",
+        "amount",
+        "utr",
+        "upiId",
+        "status",
+        "adminNote",
+        "createdAt"
+      ]
+    },
+    "UpiWithdrawal": {
+      "title": "UpiWithdrawal",
+      "description": "User UPI withdrawal request with balance hold",
+      "type": "object",
+      "properties": {
+        "withdrawalId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userEmail": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "amount": {
+          "type": "number"
+        },
+        "upiId": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 100,
+          "pattern": "^[a-zA-Z0-9._\\-]+@[a-zA-Z0-9]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "paid", "rejected"]
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "reviewedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "withdrawalId",
+        "userId",
+        "userEmail",
+        "amount",
+        "upiId",
+        "status",
+        "adminNote",
+        "createdAt"
+      ]
+    },
+    "WalletTransaction": {
+      "title": "WalletTransaction",
+      "description": "Immutable wallet ledger entry for deposits, bets, wins, withdrawals, and refunds",
+      "type": "object",
+      "properties": {
+        "txId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["deposit", "bet", "win", "withdraw", "refund"]
+        },
+        "amount": {
+          "type": "number"
+        },
+        "balanceAfter": {
+          "type": "number"
+        },
+        "referenceId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "txId",
+        "userId",
+        "type",
+        "amount",
+        "balanceAfter",
+        "referenceId",
+        "description",
+        "createdAt"
+      ]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Allowlisted admin UID record",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "PaymentGatewayConfig": {
+      "title": "PaymentGatewayConfig",
+      "description": "Admin-managed UPI ID, custom QR image, and Cashfree gateway mode",
+      "type": "object",
+      "properties": {
+        "upiId": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 100,
+          "pattern": "^[a-zA-Z0-9._\\-]+@[a-zA-Z0-9]+$"
+        },
+        "merchantName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "customQrDataUrl": {
+          "type": "string",
+          "maxLength": 450000
+        },
+        "gatewayMode": {
+          "type": "string",
+          "enum": ["upi_qr", "cashfree", "both"]
+        },
+        "cashfreeEnv": {
+          "type": "string",
+          "enum": ["sandbox", "production"]
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "upiId",
+        "merchantName",
+        "customQrDataUrl",
+        "gatewayMode",
+        "cashfreeEnv",
+        "updatedBy",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserWallet" },
+      "description": "User profile and wallet balance document"
+    },
+    "/periods/{periodId}": {
+      "schema": { "$ref": "#/entities/GamePeriod" },
+      "description": "Settled round outcomes per game mode and period"
+    },
+    "/roundOverrides/{mode}": {
+      "schema": { "$ref": "#/entities/RoundOverride" },
+      "description": "Admin next-round outcome overrides"
+    },
+    "/bets/{betId}": {
+      "schema": { "$ref": "#/entities/BetOrder" },
+      "description": "User bet orders and settlement outcomes"
+    },
+    "/deposits/{depositId}": {
+      "schema": { "$ref": "#/entities/UpiDeposit" },
+      "description": "UPI deposit requests with 12-digit UTR"
+    },
+    "/withdrawals/{withdrawalId}": {
+      "schema": { "$ref": "#/entities/UpiWithdrawal" },
+      "description": "UPI withdrawal requests"
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/WalletTransaction" },
+      "description": "Wallet ledger entries"
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Admin role allowlist"
+    },
+    "/appConfig/{configId}": {
+      "schema": { "$ref": "#/entities/PaymentGatewayConfig" },
+      "description": "Public gateway settings managed by Admin"
+    }
+  }
+}

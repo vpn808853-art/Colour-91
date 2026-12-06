@@ -1,0 +1,405 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Security Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (request.auth.token.email == 'arkingbhartiyavikas@gmail.com' && request.auth.token.email_verified == true)
+      );
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserWallet(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'email', 'isAnonymous',
+          'balance', 'totalDeposited', 'totalWithdrawn', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'isAnonymous',
+          'balance', 'totalDeposited', 'totalWithdrawn', 'lastWinBetId', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.email is string && data.email.size() <= 120
+        && data.isAnonymous is bool
+        && data.balance is number && data.balance >= 0 && data.balance <= 10000000
+        && data.totalDeposited is number && data.totalDeposited >= 0
+        && data.totalWithdrawn is number && data.totalWithdrawn >= 0
+        && (!('lastWinBetId' in data) || isValidId(data.lastWinBetId))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGamePeriod(data) {
+      return data.keys().hasAll([
+          'periodId', 'displayPeriod', 'mode', 'price',
+          'winningNumber', 'colors', 'isOverride', 'settledBy', 'settledAt'
+        ])
+        && data.keys().hasOnly([
+          'periodId', 'displayPeriod', 'mode', 'price',
+          'winningNumber', 'colors', 'isOverride', 'settledBy', 'settledAt'
+        ])
+        && isValidId(data.periodId)
+        && data.displayPeriod is string && data.displayPeriod.size() >= 8 && data.displayPeriod.size() <= 32 && data.displayPeriod.matches('^[0-9]+$')
+        && data.mode in ['parity', 'sapre', 'bcone', 'emred']
+        && data.price is number && data.price >= 10000 && data.price <= 99999
+        && data.winningNumber is int && data.winningNumber >= 0 && data.winningNumber <= 9
+        && data.colors is list && data.colors.size() >= 1 && data.colors.size() <= 2
+        && data.colors[0] in ['green', 'red', 'violet']
+        && (data.colors.size() == 1 || data.colors[1] in ['green', 'red', 'violet'])
+        && data.isOverride is bool
+        && isValidId(data.settledBy)
+        && data.settledAt is timestamp;
+    }
+
+    function isValidRoundOverride(data) {
+      return data.keys().hasAll(['mode', 'nextWinningNumber', 'active', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['mode', 'nextWinningNumber', 'active', 'updatedBy', 'updatedAt'])
+        && data.mode in ['parity', 'sapre', 'bcone', 'emred']
+        && data.nextWinningNumber is int && data.nextWinningNumber >= 0 && data.nextWinningNumber <= 9
+        && data.active is bool
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBetOrder(data) {
+      return data.keys().hasAll([
+          'betId', 'userId', 'periodId', 'displayPeriod', 'mode',
+          'selectionType', 'selectionValue', 'contractAmount', 'quantity',
+          'totalAmount', 'fee', 'deliveryAmount', 'status', 'payout', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'betId', 'userId', 'periodId', 'displayPeriod', 'mode',
+          'selectionType', 'selectionValue', 'contractAmount', 'quantity',
+          'totalAmount', 'fee', 'deliveryAmount', 'status', 'payout',
+          'winningNumber', 'createdAt', 'settledAt'
+        ])
+        && isValidId(data.betId)
+        && isValidId(data.userId)
+        && isValidId(data.periodId)
+        && data.displayPeriod is string && data.displayPeriod.size() >= 8 && data.displayPeriod.size() <= 32 && data.displayPeriod.matches('^[0-9]+$')
+        && data.mode in ['parity', 'sapre', 'bcone', 'emred']
+        && data.selectionType in ['color', 'number']
+        && data.selectionValue is string && data.selectionValue.size() >= 1 && data.selectionValue.size() <= 16
+        && data.contractAmount is number && data.contractAmount >= 10 && data.contractAmount <= 100000
+        && data.quantity is int && data.quantity >= 1 && data.quantity <= 100
+        && data.totalAmount is number && data.totalAmount >= 10 && data.totalAmount <= 1000000
+        && data.fee is number && data.fee >= 0
+        && data.deliveryAmount is number && data.deliveryAmount > 0 && data.deliveryAmount <= data.totalAmount
+        && data.status in ['pending', 'won', 'lost']
+        && data.payout is number && data.payout >= 0 && data.payout <= 9000000
+        && (!('winningNumber' in data) || (data.winningNumber is int && data.winningNumber >= 0 && data.winningNumber <= 9))
+        && data.createdAt is timestamp
+        && (!('settledAt' in data) || data.settledAt is timestamp);
+    }
+
+    function isValidUpiDeposit(data) {
+      return data.keys().hasAll([
+          'depositId', 'userId', 'userEmail', 'amount', 'utr',
+          'upiId', 'status', 'adminNote', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'depositId', 'userId', 'userEmail', 'amount', 'utr',
+          'upiId', 'status', 'adminNote', 'createdAt', 'reviewedAt'
+        ])
+        && isValidId(data.depositId)
+        && isValidId(data.userId)
+        && data.userEmail is string && data.userEmail.size() <= 120
+        && data.amount is number && data.amount >= 100 && data.amount <= 100000
+        && data.utr is string && data.utr.size() == 12 && data.utr.matches('^[0-9]{12}$')
+        && data.upiId is string && data.upiId.size() >= 3 && data.upiId.size() <= 100
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.adminNote is string && data.adminNote.size() <= 200
+        && data.createdAt is timestamp
+        && (!('reviewedAt' in data) || data.reviewedAt is timestamp);
+    }
+
+    function isValidUpiWithdrawal(data) {
+      return data.keys().hasAll([
+          'withdrawalId', 'userId', 'userEmail', 'amount',
+          'upiId', 'status', 'adminNote', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'withdrawalId', 'userId', 'userEmail', 'amount',
+          'upiId', 'status', 'adminNote', 'createdAt', 'reviewedAt'
+        ])
+        && isValidId(data.withdrawalId)
+        && isValidId(data.userId)
+        && data.userEmail is string && data.userEmail.size() <= 120
+        && data.amount is number && data.amount >= 100 && data.amount <= 100000
+        && data.upiId is string && data.upiId.size() >= 5 && data.upiId.size() <= 100 && data.upiId.matches('^[a-zA-Z0-9._\\-]+@[a-zA-Z0-9]+$')
+        && data.status in ['pending', 'paid', 'rejected']
+        && data.adminNote is string && data.adminNote.size() <= 200
+        && data.createdAt is timestamp
+        && (!('reviewedAt' in data) || data.reviewedAt is timestamp);
+    }
+
+    function isValidWalletTransaction(data) {
+      return data.keys().hasAll([
+          'txId', 'userId', 'type', 'amount', 'balanceAfter',
+          'referenceId', 'description', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'txId', 'userId', 'type', 'amount', 'balanceAfter',
+          'referenceId', 'description', 'createdAt'
+        ])
+        && isValidId(data.txId)
+        && isValidId(data.userId)
+        && data.type in ['deposit', 'bet', 'win', 'withdraw', 'refund']
+        && data.amount is number
+        && data.balanceAfter is number && data.balanceAfter >= 0
+        && data.referenceId is string && data.referenceId.size() >= 1 && data.referenceId.size() <= 128
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 200
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPaymentGatewayConfig(data) {
+      return data.keys().hasAll([
+          'upiId', 'merchantName', 'customQrDataUrl', 'gatewayMode', 'cashfreeEnv', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'upiId', 'merchantName', 'customQrDataUrl', 'gatewayMode', 'cashfreeEnv', 'updatedBy', 'updatedAt'
+        ])
+        && data.upiId is string && data.upiId.size() >= 5 && data.upiId.size() <= 100 && data.upiId.matches('^[a-zA-Z0-9._\\-]+@[a-zA-Z0-9]+$')
+        && data.merchantName is string && data.merchantName.size() >= 1 && data.merchantName.size() <= 80
+        && data.customQrDataUrl is string && data.customQrDataUrl.size() <= 450000
+        && (
+          data.customQrDataUrl == '' ||
+          data.customQrDataUrl.matches('^data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$') ||
+          data.customQrDataUrl.matches('^https://.+$')
+        )
+        && data.gatewayMode in ['upi_qr', 'cashfree', 'both']
+        && data.cashfreeEnv in ['sandbox', 'production']
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // Users & Wallets (PII strictly isolated to Owner or Admin)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidUserWallet(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().balance == 0
+        && incoming().totalDeposited == 0
+        && incoming().totalWithdrawn == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidUserWallet(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'totalDeposited', 'totalWithdrawn', 'displayName', 'updatedAt'])) ||
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])) ||
+          (isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'totalWithdrawn', 'updatedAt'])
+            && incoming().balance <= existing().balance
+            && incoming().totalDeposited == existing().totalDeposited
+            && incoming().totalWithdrawn >= existing().totalWithdrawn) ||
+          (isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'lastWinBetId', 'updatedAt'])
+            && incoming().balance > existing().balance
+            && incoming().totalDeposited == existing().totalDeposited
+            && incoming().totalWithdrawn == existing().totalWithdrawn
+            && incoming().lastWinBetId is string
+            && isValidId(incoming().lastWinBetId)
+            && get(/databases/$(database)/documents/bets/$(incoming().lastWinBetId)).data.userId == request.auth.uid
+            && get(/databases/$(database)/documents/bets/$(incoming().lastWinBetId)).data.status == 'pending'
+            && getAfter(/databases/$(database)/documents/bets/$(incoming().lastWinBetId)).data.status == 'won'
+            && (incoming().balance - existing().balance) <= getAfter(/databases/$(database)/documents/bets/$(incoming().lastWinBetId)).data.payout + 0.01
+            && (incoming().balance - existing().balance) >= getAfter(/databases/$(database)/documents/bets/$(incoming().lastWinBetId)).data.payout - 0.01)
+        );
+    }
+
+    // Settled Game Periods (Public game history, immutable once settled except admin)
+    match /periods/{periodId} {
+      allow get: if isValidId(periodId);
+      allow list: if isSignedIn();
+      allow create: if isSignedIn()
+        && isValidId(periodId)
+        && isValidGamePeriod(incoming())
+        && incoming().periodId == periodId
+        && incoming().settledBy == request.auth.uid
+        && incoming().settledAt == request.time
+        && (isAdmin() || incoming().isOverride == false);
+      allow update: if isAdmin() && isValidId(periodId) && isValidGamePeriod(incoming());
+    }
+
+    // Admin Round Overrides (Strictly Admin Only)
+    match /roundOverrides/{mode} {
+      allow get, list: if isAdmin();
+      allow create, update: if isAdmin()
+        && mode in ['parity', 'sapre', 'bcone', 'emred']
+        && isValidRoundOverride(incoming())
+        && incoming().mode == mode
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin();
+    }
+
+    // User Bets (Owner-scoped + Atomic Balance Deduction & Terminal Settlement Lock)
+    match /bets/{betId} {
+      allow get: if isValidId(betId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(betId)
+        && isValidBetOrder(incoming())
+        && incoming().betId == betId
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().payout == 0
+        && incoming().createdAt == request.time
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.balance <= get(/databases/$(database)/documents/users/$(request.auth.uid)).data.balance - incoming().totalAmount + 0.01
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.balance >= get(/databases/$(database)/documents/users/$(request.auth.uid)).data.balance - incoming().totalAmount - 0.01;
+      allow update: if isSignedIn()
+        && isValidId(betId)
+        && isValidBetOrder(incoming())
+        && incoming().betId == existing().betId
+        && incoming().userId == existing().userId
+        && incoming().periodId == existing().periodId
+        && incoming().totalAmount == existing().totalAmount
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin() ||
+          (existing().userId == request.auth.uid
+            && existing().status == 'pending'
+            && incoming().status in ['won', 'lost']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'payout', 'winningNumber', 'settledAt'])
+            && incoming().settledAt == request.time
+            && exists(/databases/$(database)/documents/periods/$(existing().periodId))
+            && (
+              (incoming().status == 'lost' && incoming().payout == 0) ||
+              (incoming().status == 'won' && incoming().payout > 0 && incoming().payout <= existing().totalAmount * 9)
+            ))
+        );
+    }
+
+    // UPI Deposits
+    match /deposits/{depositId} {
+      allow get: if isValidId(depositId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(depositId)
+        && isValidUpiDeposit(incoming())
+        && incoming().depositId == depositId
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().adminNote == ''
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(depositId)
+        && isValidUpiDeposit(incoming())
+        && existing().status == 'pending'
+        && incoming().status in ['approved', 'rejected']
+        && incoming().depositId == existing().depositId
+        && incoming().userId == existing().userId
+        && incoming().amount == existing().amount
+        && incoming().utr == existing().utr
+        && incoming().createdAt == existing().createdAt
+        && incoming().reviewedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'reviewedAt']);
+    }
+
+    // UPI Withdrawals (Atomic Balance Hold)
+    match /withdrawals/{withdrawalId} {
+      allow get: if isValidId(withdrawalId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(withdrawalId)
+        && isValidUpiWithdrawal(incoming())
+        && incoming().withdrawalId == withdrawalId
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().adminNote == ''
+        && incoming().createdAt == request.time
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.balance <= get(/databases/$(database)/documents/users/$(request.auth.uid)).data.balance - incoming().amount + 0.01
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.balance >= get(/databases/$(database)/documents/users/$(request.auth.uid)).data.balance - incoming().amount - 0.01;
+      allow update: if isAdmin()
+        && isValidId(withdrawalId)
+        && isValidUpiWithdrawal(incoming())
+        && existing().status == 'pending'
+        && incoming().status in ['paid', 'rejected']
+        && incoming().withdrawalId == existing().withdrawalId
+        && incoming().userId == existing().userId
+        && incoming().amount == existing().amount
+        && incoming().upiId == existing().upiId
+        && incoming().createdAt == existing().createdAt
+        && incoming().reviewedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'reviewedAt']);
+    }
+
+    // Wallet Transactions Ledger (Immutable once created)
+    match /transactions/{txId} {
+      allow get: if isValidId(txId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(txId)
+        && isValidWalletTransaction(incoming())
+        && incoming().txId == txId
+        && incoming().createdAt == request.time
+        && (
+          isAdmin() ||
+          (incoming().userId == request.auth.uid
+            && (
+              (incoming().type == 'bet' && incoming().amount < 0 && existsAfter(/databases/$(database)/documents/bets/$(incoming().referenceId))) ||
+              (incoming().type == 'withdraw' && incoming().amount < 0 && existsAfter(/databases/$(database)/documents/withdrawals/$(incoming().referenceId))) ||
+              (incoming().type == 'win' && incoming().amount > 0 && getAfter(/databases/$(database)/documents/bets/$(incoming().referenceId)).data.status == 'won')
+            ))
+        );
+    }
+
+    // Admins Allowlist
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Payment Gateway & UPI/QR Public Config (Readable by signed-in users, Admin writable only)
+    match /appConfig/{configId} {
+      allow get: if isValidId(configId) && isSignedIn();
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && configId == 'payment_gateway'
+        && isValidPaymentGatewayConfig(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+    }
+  }
+}

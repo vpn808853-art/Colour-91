@@ -1,0 +1,6 @@
+{
+  "name": "ChromaWin — Colour Prediction & UPI Wallet",
+  "description": "Mobile-first colour prediction gaming platform with real-time countdown rounds, atomic wallet ledger, UPI deposits & withdrawals, and an admin control drawer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
