@@ -3,16 +3,21 @@ import type { User } from 'firebase/auth';
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
+  Check,
+  Copy,
   History,
+  KeyRound,
   LogIn,
   LogOut,
+  Mail,
   Shield,
   UserCheck,
+  X,
 } from 'lucide-react';
 import {
-  registerWithEmail,
-  signInGuest,
-  signInWithEmail,
+  loginMemberWithId,
+  MemberSession,
+  registerMemberByEmail,
   signInWithGoogle,
   signOutUser,
 } from '../services/authService';
@@ -31,6 +36,7 @@ import {
 
 interface MyAccountViewProps {
   user: User | null;
+  memberSession: MemberSession | null;
   wallet: UserWallet;
   isAdmin: boolean;
   deposits: UpiDeposit[];
@@ -38,11 +44,20 @@ interface MyAccountViewProps {
   transactions: WalletTransaction[];
   onOpenRecharge: () => void;
   onOpenAdmin: () => void;
+  onMemberLogin: (session: MemberSession) => void;
+  onMemberLogout: () => void;
   onToast: (kind: ToastKind, title: string, description?: string) => void;
+}
+
+interface GeneratedCredentials {
+  userId10: string;
+  password: string;
+  email: string;
 }
 
 export function MyAccountView({
   user,
+  memberSession,
   wallet,
   isAdmin,
   deposits,
@@ -50,67 +65,129 @@ export function MyAccountView({
   transactions,
   onOpenRecharge,
   onOpenAdmin,
+  onMemberLogin,
+  onMemberLogout,
   onToast,
 }: MyAccountViewProps) {
-  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [authTab, setAuthTab] = useState<'register' | 'login'>('register');
   const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const [loginUserId, setLoginUserId] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
+
+  const [generatedCreds, setGeneratedCreds] =
+    useState<GeneratedCredentials | null>(null);
+  const [copiedField, setCopiedField] = useState<'id' | 'pass' | 'both' | null>(
+    null
+  );
 
   const [withdrawAmount, setWithdrawAmount] = useState('200');
   const [withdrawUpi, setWithdrawUpi] = useState('');
   const [wdBusy, setWdBusy] = useState(false);
 
-  const [historyTab, setHistoryTab] = useState<'ledger' | 'deposits' | 'withdrawals'>('ledger');
+  const [historyTab, setHistoryTab] = useState<
+    'ledger' | 'deposits' | 'withdrawals'
+  >('ledger');
+
+  const isAuthenticated = Boolean(user || memberSession);
+
+  const handleCopy = async (text: string, field: 'id' | 'pass' | 'both') => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedField(field);
+      setTimeout(() => setCopiedField(null), 1800);
+    } catch {
+      onToast('error', 'Copy failed', 'Please copy manually.');
+    }
+  };
 
   const handleGoogleSignIn = async () => {
     setAuthBusy(true);
     try {
       await signInWithGoogle();
-      onToast('success', 'Signed in with Google', 'Wallet synced with Firestore.');
+      setGeneratedCreds(null);
+      onToast('success', 'Signed in with Google', 'Wallet synced.');
     } catch (err) {
-      onToast('error', 'Google Sign-In failed', err instanceof Error ? err.message : undefined);
+      onToast(
+        'error',
+        'Google Sign-In failed',
+        err instanceof Error ? err.message : undefined
+      );
     } finally {
       setAuthBusy(false);
     }
   };
 
-  const handleEmailAuth = async (e: React.FormEvent) => {
+  const handleRegisterByEmail = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email || !password) return;
+    if (!email.trim() || authBusy) return;
     setAuthBusy(true);
     try {
-      if (authMode === 'login') {
-        await signInWithEmail(email, password);
-        onToast('success', 'Welcome back');
-      } else {
-        await registerWithEmail(email, password, displayName || 'Player');
-        onToast('success', 'Account created', 'Wallet initialized in Firestore.');
-      }
-      setPassword('');
+      const res = await registerMemberByEmail(email.trim(), displayName.trim());
+      setGeneratedCreds({
+        userId10: res.userId10,
+        password: res.password,
+        email: res.email,
+      });
+      onMemberLogin({
+        userId10: res.userId10,
+        email: res.email,
+        displayName: res.displayName,
+        token: res.token,
+      });
+      setEmail('');
+      setDisplayName('');
+      onToast(
+        'success',
+        'User ID & Password Generated!',
+        `ID: ${res.userId10} — Save your credentials carefully.`
+      );
     } catch (err) {
-      onToast('error', 'Authentication error', err instanceof Error ? err.message : undefined);
+      onToast(
+        'error',
+        'Could not create User ID',
+        err instanceof Error ? err.message : undefined
+      );
     } finally {
       setAuthBusy(false);
     }
   };
 
-  const handleGuestSignIn = async () => {
+  const handleLoginWithId = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!loginUserId.trim() || !loginPassword.trim() || authBusy) return;
     setAuthBusy(true);
     try {
-      await signInGuest();
-      onToast('success', 'Signed in as Guest', 'Anonymous Firebase session active.');
+      const session = await loginMemberWithId(
+        loginUserId.trim(),
+        loginPassword.trim().toUpperCase()
+      );
+      setGeneratedCreds(null);
+      onMemberLogin(session);
+      setLoginUserId('');
+      setLoginPassword('');
+      onToast('success', 'Logged in', `Welcome back, ID ${session.userId10}`);
     } catch (err) {
-      onToast('error', 'Guest Sign-In notice', err instanceof Error ? err.message : undefined);
+      onToast(
+        'error',
+        'Login failed',
+        err instanceof Error ? err.message : undefined
+      );
     } finally {
       setAuthBusy(false);
     }
   };
 
   const handleSignOut = async () => {
-    await signOutUser();
-    onToast('info', 'Signed out', 'Switched back to local Sandbox wallet.');
+    setGeneratedCreds(null);
+    if (user) {
+      await signOutUser();
+    }
+    if (memberSession) {
+      onMemberLogout();
+    }
+    onToast('info', 'Signed out');
   };
 
   const handleWithdraw = async (e: React.FormEvent) => {
@@ -121,7 +198,7 @@ export function MyAccountView({
     try {
       await requestUpiWithdrawal({
         uid: user?.uid ?? null,
-        email: wallet.email,
+        email: memberSession?.email || wallet.email,
         amount: amt,
         upiId: withdrawUpi,
       });
@@ -144,9 +221,109 @@ export function MyAccountView({
 
   return (
     <div className="space-y-6">
+      {/* Newly Generated 10-Digit User ID + 10-Char Capital Password Card */}
+      {generatedCreds && (
+        <section className="rounded-2xl border-2 border-emerald-500 bg-emerald-50/90 p-5 space-y-4 shadow-sm">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                <KeyRound className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-extrabold text-emerald-950">
+                  Your New Login Credentials
+                </h3>
+                <p className="text-xs text-emerald-800">
+                  Save this 10-digit User ID &amp; 10-char CAPITAL password for{' '}
+                  <span className="font-semibold">{generatedCreds.email}</span>
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setGeneratedCreds(null)}
+              aria-label="Dismiss credentials card"
+              className="p-1.5 rounded-lg text-emerald-800 hover:bg-emerald-200/60"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="bg-white border border-emerald-200 rounded-xl p-3 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  10-Digit User ID
+                </p>
+                <p className="text-base font-extrabold font-mono tabular-nums tracking-wider text-slate-900 mt-0.5">
+                  {generatedCreds.userId10}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleCopy(generatedCreds.userId10, 'id')}
+                className="min-h-[36px] px-2.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1 shrink-0"
+              >
+                {copiedField === 'id' ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )}
+                <span>{copiedField === 'id' ? 'Copied' : 'Copy'}</span>
+              </button>
+            </div>
+
+            <div className="bg-white border border-emerald-200 rounded-xl p-3 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  10-Char Capital Password
+                </p>
+                <p className="text-base font-extrabold font-mono tracking-wider text-slate-900 mt-0.5">
+                  {generatedCreds.password}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleCopy(generatedCreds.password, 'pass')}
+                className="min-h-[36px] px-2.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1 shrink-0"
+              >
+                {copiedField === 'pass' ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )}
+                <span>{copiedField === 'pass' ? 'Copied' : 'Copy'}</span>
+              </button>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() =>
+              handleCopy(
+                `User ID: ${generatedCreds.userId10}\nPassword: ${generatedCreds.password}`,
+                'both'
+              )
+            }
+            className="w-full min-h-[40px] rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+          >
+            {copiedField === 'both' ? (
+              <Check className="w-4 h-4" />
+            ) : (
+              <Copy className="w-4 h-4" />
+            )}
+            <span>
+              {copiedField === 'both'
+                ? 'Copied Both Credentials!'
+                : 'Copy Both ID & Password'}
+            </span>
+          </button>
+        </section>
+      )}
+
       {/* Profile & Auth Card */}
       <section className="bg-white border border-slate-200 rounded-2xl p-5">
-        {user ? (
+        {isAuthenticated ? (
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div className="flex items-center gap-3.5 min-w-0">
               <div className="w-12 h-12 rounded-2xl bg-slate-900 text-white flex items-center justify-center shrink-0">
@@ -154,23 +331,37 @@ export function MyAccountView({
               </div>
               <div className="min-w-0">
                 <p className="text-base font-bold text-slate-900 truncate">
-                  {wallet.displayName}
+                  {memberSession ? memberSession.displayName : wallet.displayName}
                 </p>
                 <p className="text-xs text-slate-500 truncate">
-                  {user.isAnonymous ? 'Anonymous Session' : user.email || wallet.email}
-                  {isAdmin ? ' · Admin' : ''}
+                  {memberSession ? (
+                    <>
+                      User ID:{' '}
+                      <span className="font-mono font-bold text-slate-800">
+                        {memberSession.userId10}
+                      </span>{' '}
+                      · {memberSession.email}
+                    </>
+                  ) : (
+                    <>
+                      {user?.email || wallet.email}
+                      {isAdmin ? ' · Admin' : ''}
+                    </>
+                  )}
                 </p>
               </div>
             </div>
             <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={onOpenAdmin}
-                className="min-h-[44px] px-3.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5"
-              >
-                <Shield className="w-4 h-4" />
-                <span>Admin</span>
-              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={onOpenAdmin}
+                  className="min-h-[44px] px-3.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5"
+                >
+                  <Shield className="w-4 h-4" />
+                  <span>Admin</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleSignOut}
@@ -183,94 +374,171 @@ export function MyAccountView({
           </div>
         ) : (
           <div className="space-y-4">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <h2 className="text-base font-bold text-slate-900">
-                  Account &amp; Cloud Wallet Sync
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Currently using Sandbox Demo Wallet. Sign in to sync with Firebase Firestore.
-                </p>
-              </div>
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                Player Login &amp; 10-Digit ID Access
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Enter your email to generate a 10-digit numeric User ID &amp;
+                10-character CAPITAL password, or log in with your ID.
+              </p>
+            </div>
+
+            {/* Auth Mode Tabs */}
+            <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl">
               <button
                 type="button"
-                onClick={onOpenAdmin}
-                className="min-h-[40px] px-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5 shrink-0"
+                onClick={() => setAuthTab('register')}
+                className={`min-h-[40px] px-3 rounded-lg text-xs font-bold transition-all ${
+                  authTab === 'register'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
               >
-                <Shield className="w-4 h-4" />
-                <span>Admin</span>
+                Get ID via Email
+              </button>
+              <button
+                type="button"
+                onClick={() => setAuthTab('login')}
+                className={`min-h-[40px] px-3 rounded-lg text-xs font-bold transition-all ${
+                  authTab === 'login'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Login with User ID
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {authTab === 'register' ? (
+              <form onSubmit={handleRegisterByEmail} className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label
+                      htmlFor="reg-email"
+                      className="block text-[11px] font-semibold text-slate-600 mb-1"
+                    >
+                      Email ID *
+                    </label>
+                    <input
+                      id="reg-email"
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="player@example.com"
+                      className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="reg-name"
+                      className="block text-[11px] font-semibold text-slate-600 mb-1"
+                    >
+                      Player Name (Optional)
+                    </label>
+                    <input
+                      id="reg-name"
+                      type="text"
+                      maxLength={40}
+                      value={displayName}
+                      onChange={(e) => setDisplayName(e.target.value)}
+                      placeholder="Your name"
+                      className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900 text-sm"
+                    />
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  disabled={authBusy || !email.trim()}
+                  className="w-full min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-bold flex items-center justify-center gap-2 transition-colors"
+                >
+                  <Mail className="w-4 h-4" />
+                  <span>
+                    {authBusy
+                      ? 'Generating...'
+                      : 'Generate 10-Digit User ID & Password'}
+                  </span>
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleLoginWithId} className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label
+                      htmlFor="login-uid10"
+                      className="block text-[11px] font-semibold text-slate-600 mb-1"
+                    >
+                      10-Digit User ID
+                    </label>
+                    <input
+                      id="login-uid10"
+                      type="text"
+                      inputMode="numeric"
+                      required
+                      maxLength={10}
+                      pattern="\d{10}"
+                      value={loginUserId}
+                      onChange={(e) =>
+                        setLoginUserId(e.target.value.replace(/\D/g, '').slice(0, 10))
+                      }
+                      placeholder="10-digit numeric ID"
+                      className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900 text-sm font-mono tabular-nums tracking-wider"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="login-pass10"
+                      className="block text-[11px] font-semibold text-slate-600 mb-1"
+                    >
+                      10-Char Capital Password
+                    </label>
+                    <input
+                      id="login-pass10"
+                      type="text"
+                      required
+                      maxLength={10}
+                      autoCapitalize="characters"
+                      value={loginPassword}
+                      onChange={(e) =>
+                        setLoginPassword(
+                          e.target.value
+                            .toUpperCase()
+                            .replace(/[^A-Z0-9]/g, '')
+                            .slice(0, 10)
+                        )
+                      }
+                      placeholder="10-CHAR CAPITAL PASS"
+                      className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900 text-sm font-mono tracking-wider uppercase"
+                    />
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  disabled={
+                    authBusy ||
+                    loginUserId.length !== 10 ||
+                    loginPassword.length !== 10
+                  }
+                  className="w-full min-h-[44px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-sm font-bold flex items-center justify-center gap-2 transition-colors"
+                >
+                  <KeyRound className="w-4 h-4" />
+                  <span>{authBusy ? 'Signing In...' : 'Login with User ID'}</span>
+                </button>
+              </form>
+            )}
+
+            <div className="pt-3 border-t border-slate-100">
               <button
                 type="button"
                 disabled={authBusy}
                 onClick={handleGoogleSignIn}
-                className="min-h-[44px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
+                className="w-full min-h-[44px] px-4 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-900 text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
               >
                 <LogIn className="w-4 h-4" />
                 <span>Continue with Google</span>
               </button>
-              <button
-                type="button"
-                disabled={authBusy}
-                onClick={handleGuestSignIn}
-                className="min-h-[44px] px-4 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-800 text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
-              >
-                <span>Quick Guest Sign-In</span>
-              </button>
             </div>
-
-            <form onSubmit={handleEmailAuth} className="pt-3 border-t border-slate-100 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-600">
-                  {authMode === 'login' ? 'Email Sign-In' : 'Create Account'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setAuthMode(authMode === 'login' ? 'register' : 'login')}
-                  className="text-xs font-semibold text-emerald-700 hover:underline"
-                >
-                  {authMode === 'login' ? 'Need an account? Register' : 'Already have one? Sign in'}
-                </button>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                {authMode === 'register' && (
-                  <input
-                    type="text"
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="Display Name"
-                    className="min-h-[44px] px-3 rounded-xl border border-slate-200 text-sm"
-                  />
-                )}
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="Email address"
-                  className="min-h-[44px] px-3 rounded-xl border border-slate-200 text-sm"
-                />
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Password (min 6 chars)"
-                  className="min-h-[44px] px-3 rounded-xl border border-slate-200 text-sm"
-                />
-                <button
-                  type="submit"
-                  disabled={authBusy}
-                  className="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold transition-colors"
-                >
-                  {authMode === 'login' ? 'Sign In' : 'Register'}
-                </button>
-              </div>
-            </form>
           </div>
         )}
       </section>
@@ -320,7 +588,11 @@ export function MyAccountView({
           </button>
         </form>
         <p className="mt-2 text-xs text-slate-500">
-          Available to withdraw: <span className="font-mono tabular-nums font-semibold text-slate-800">₹{wallet.balance.toFixed(2)}</span> · Min ₹{MIN_WITHDRAWAL}
+          Available to withdraw:{' '}
+          <span className="font-mono tabular-nums font-semibold text-slate-800">
+            ₹{wallet.balance.toFixed(2)}
+          </span>{' '}
+          · Min ₹{MIN_WITHDRAWAL}
         </p>
       </section>
 

@@ -10,7 +10,29 @@ import {
   WalletTransaction,
 } from '../types/game';
 
-const STORAGE_KEY = 'chromawin_sandbox_state_v1';
+const BASE_STORAGE_KEY = 'chromawin_member_wallet_v2';
+const LEGACY_STORAGE_KEY = 'chromawin_sandbox_state_v1';
+let activeScope: {
+  id: string | null;
+  displayName?: string;
+  email?: string;
+} = { id: null };
+
+function getStorageKey(): string {
+  return activeScope.id
+    ? `${BASE_STORAGE_KEY}_${activeScope.id}`
+    : BASE_STORAGE_KEY;
+}
+
+export function setSandboxScope(
+  scope: { id: string; displayName: string; email: string } | null
+): void {
+  activeScope = scope
+    ? { id: scope.id, displayName: scope.displayName, email: scope.email }
+    : { id: null };
+  const current = loadSandboxState();
+  listeners.forEach((fn) => fn(current));
+}
 
 export interface SandboxState {
   wallet: UserWallet;
@@ -63,14 +85,15 @@ function createInitialPeriods(mode: GameMode): GamePeriod[] {
 
 function defaultState(): SandboxState {
   const nowIso = new Date().toISOString();
+  const isMember = Boolean(activeScope.id);
   return {
     wallet: {
-      uid: SANDBOX_UID,
-      displayName: 'Demo Player',
-      email: 'demo@chromawin.local',
-      isAnonymous: true,
-      balance: 5000,
-      totalDeposited: 5000,
+      uid: activeScope.id || SANDBOX_UID,
+      displayName: activeScope.displayName || 'Guest',
+      email: activeScope.email || '',
+      isAnonymous: !isMember,
+      balance: 0,
+      totalDeposited: 0,
       totalWithdrawn: 0,
       createdAt: nowIso,
       updatedAt: nowIso,
@@ -85,18 +108,7 @@ function defaultState(): SandboxState {
     bets: [],
     deposits: [],
     withdrawals: [],
-    transactions: [
-      {
-        txId: 'tx_welcome_sandbox',
-        userId: SANDBOX_UID,
-        type: 'deposit',
-        amount: 5000,
-        balanceAfter: 5000,
-        referenceId: 'sandbox_init',
-        description: 'Sandbox demo testing credit',
-        createdAt: nowIso,
-      },
-    ],
+    transactions: [],
   };
 }
 
@@ -104,11 +116,13 @@ type Listener = (state: SandboxState) => void;
 const listeners = new Set<Listener>();
 
 export function loadSandboxState(): SandboxState {
+  const key = getStorageKey();
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
+    const raw = localStorage.getItem(key);
     if (!raw) {
       const fresh = defaultState();
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh));
+      localStorage.setItem(key, JSON.stringify(fresh));
       return fresh;
     }
     const parsed = JSON.parse(raw) as SandboxState;
@@ -122,8 +136,9 @@ export function loadSandboxState(): SandboxState {
 }
 
 export function saveSandboxState(next: SandboxState): void {
+  const key = getStorageKey();
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    localStorage.setItem(key, JSON.stringify(next));
   } catch {
     // Ignore storage quota issues
   }

@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Home, Shield, Trophy, User } from 'lucide-react';
+import { Home, LogIn, Shield, Trophy, User } from 'lucide-react';
 import { SANDBOX_UID, testFirestoreConnection } from './config/firebase';
-import { AuthSessionState, subscribeAuthState } from './services/authService';
+import {
+  AuthSessionState,
+  MemberSession,
+  subscribeAuthState,
+} from './services/authService';
+import { setSandboxScope } from './services/sandboxStore';
 import {
   getCurrentPeriodClock,
   getGameSettings,
@@ -39,6 +44,7 @@ import {
   WalletTransaction,
 } from './types/game';
 import { AdminPanel } from './components/AdminPanel';
+import { AuthGateView } from './components/AuthGateView';
 import { BetSlipModal } from './components/BetSlipModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GameBoard } from './components/GameBoard';
@@ -50,18 +56,18 @@ import { ToastContainer } from './components/ToastContainer';
 import { UpiModal } from './components/UpiModal';
 import { WalletCard } from './components/WalletCard';
 
-const EMPTY_WALLET: UserWallet = {
+const ZERO_WALLET: UserWallet = {
   uid: SANDBOX_UID,
-  displayName: 'Demo Player',
-  email: 'demo@chromawin.local',
+  displayName: 'Guest',
+  email: '',
   isAnonymous: true,
-  balance: 5000,
-  totalDeposited: 5000,
+  balance: 0,
+  totalDeposited: 0,
   totalWithdrawn: 0,
 };
 
 function ChromaWinApp() {
-  const [navTab, setNavTab] = useState<BottomNavTab>('win');
+  const [navTab, setNavTab] = useState<BottomNavTab>('home');
   const activeMode: GameMode = 'parity';
   const [clock, setClock] = useState<PeriodClockState>(() => getCurrentPeriodClock());
 
@@ -70,8 +76,9 @@ function ChromaWinApp() {
     user: null,
     isAdmin: false,
   });
+  const [memberSession, setMemberSession] = useState<MemberSession | null>(null);
 
-  const [wallet, setWallet] = useState<UserWallet>(EMPTY_WALLET);
+  const [wallet, setWallet] = useState<UserWallet>(ZERO_WALLET);
   const [periods, setPeriods] = useState<GamePeriod[]>([]);
   const [bets, setBets] = useState<BetOrder[]>([]);
   const [deposits, setDeposits] = useState<UpiDeposit[]>([]);
@@ -119,11 +126,46 @@ function ChromaWinApp() {
   }, []);
 
   const activeUid = authSession.user?.uid ?? null;
-  const isSandbox = !authSession.user;
+  const isSignedOut = !authSession.user && !memberSession;
+  const isSandbox = isSignedOut;
+
+  // Scope local wallet when logged in with a 10-digit Member ID
+  useEffect(() => {
+    if (authSession.user) {
+      setMemberSession(null);
+      setSandboxScope(null);
+    } else if (memberSession) {
+      setSandboxScope({
+        id: memberSession.userId10,
+        displayName: memberSession.displayName,
+        email: memberSession.email,
+      });
+    } else {
+      setSandboxScope(null);
+    }
+  }, [authSession.user, memberSession]);
+
+  // Force-close Admin drawer whenever active user is not verified admin
+  useEffect(() => {
+    if (!authSession.isAdmin && adminOpen) {
+      setAdminOpen(false);
+    }
+  }, [authSession.isAdmin, adminOpen]);
 
   // Wallet, bets, deposits, withdrawals, and ledger subscriptions
   useEffect(() => {
     if (!authSession.authReady) return;
+    if (isSignedOut) {
+      setWallet(ZERO_WALLET);
+      setBets([]);
+      setDeposits([]);
+      setWithdrawals([]);
+      setTransactions([]);
+      setUpiModalOpen(false);
+      setNavTab('home');
+      return;
+    }
+
     const unsubWallet = subscribeUserWallet(activeUid, setWallet);
     const unsubBets = subscribeUserBets(activeUid, setBets);
     const unsubDeps = subscribeUserDeposits(activeUid, setDeposits);
@@ -137,7 +179,7 @@ function ChromaWinApp() {
       unsubWds();
       unsubTx();
     };
-  }, [authSession.authReady, activeUid]);
+  }, [authSession.authReady, activeUid, isSignedOut, memberSession?.userId10]);
 
   // Mode-specific period history subscription & Payment Gateway sync
   useEffect(() => {
@@ -223,7 +265,21 @@ function ChromaWinApp() {
     return () => clearInterval(timer);
   }, [activeMode, activeUid, authSession.isAdmin, pushToast]);
 
+  const handleOpenRecharge = () => {
+    if (isSignedOut) {
+      handleSwitchTab('my');
+      pushToast('info', 'Login required', 'Please sign in first before making a deposit.');
+      return;
+    }
+    setUpiModalOpen(true);
+  };
+
   const handleOpenBetSlip = (type: BetSelectionType, value: string) => {
+    if (isSignedOut) {
+      handleSwitchTab('my');
+      pushToast('info', 'Login required', 'Sign in with your User ID or Google to play.');
+      return;
+    }
     if (clock.isLocked) {
       pushToast('warning', 'Betting locked', 'Wait for the next round to open.');
       return;
@@ -273,6 +329,32 @@ function ChromaWinApp() {
     }
   };
 
+  if (!authSession.authReady) {
+    return (
+      <div className="min-h-screen bg-[#F4F6F9] flex items-center justify-center px-4">
+        <div className="bg-white border border-slate-200 rounded-2xl px-6 py-5 text-center shadow-xs">
+          <p className="text-sm font-bold text-slate-900">ChromaWin</p>
+          <p className="text-xs text-slate-500 mt-1">Loading account...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (isSignedOut) {
+    return (
+      <>
+        <AuthGateView
+          onMemberLogin={(session) => {
+            setNavTab('home');
+            setMemberSession(session);
+          }}
+          onToast={pushToast}
+        />
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      </>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#F4F6F9] text-slate-900 pb-20 md:pb-10">
       {/* Top Bar Contract: 3 clean zones */}
@@ -311,15 +393,34 @@ function ChromaWinApp() {
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setAdminOpen(true)}
-              aria-label="Open Admin Drawer"
-              className="min-h-[40px] px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-            >
-              <Shield className="w-3.5 h-3.5" />
-              <span>Admin</span>
-            </button>
+            {authSession.isAdmin ? (
+              <button
+                type="button"
+                onClick={() => setAdminOpen(true)}
+                aria-label="Open Admin Drawer"
+                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              >
+                <Shield className="w-3.5 h-3.5" />
+                <span>Admin</span>
+              </button>
+            ) : memberSession ? (
+              <button
+                type="button"
+                onClick={() => handleSwitchTab('my')}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs font-mono font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              >
+                ID: {memberSession.userId10}
+              </button>
+            ) : !authSession.user ? (
+              <button
+                type="button"
+                onClick={() => handleSwitchTab('my')}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>Login</span>
+              </button>
+            ) : null}
           </div>
         </div>
       </header>
@@ -364,7 +465,7 @@ function ChromaWinApp() {
             balance={wallet.balance}
             clock={clock}
             onPlayMode={() => handleSwitchTab('win')}
-            onRecharge={() => setUpiModalOpen(true)}
+            onRecharge={handleOpenRecharge}
           />
         )}
 
@@ -374,7 +475,7 @@ function ChromaWinApp() {
               <WalletCard
                 balance={wallet.balance}
                 isSandbox={isSandbox}
-                onRecharge={() => setUpiModalOpen(true)}
+                onRecharge={handleOpenRecharge}
                 onOpenRules={() => setRulesModalOpen(true)}
                 onReload={handleReload}
               />
@@ -399,19 +500,22 @@ function ChromaWinApp() {
             <WalletCard
               balance={wallet.balance}
               isSandbox={isSandbox}
-              onRecharge={() => setUpiModalOpen(true)}
+              onRecharge={handleOpenRecharge}
               onOpenRules={() => setRulesModalOpen(true)}
               onReload={handleReload}
             />
             <MyAccountView
               user={authSession.user}
+              memberSession={memberSession}
               wallet={wallet}
               isAdmin={authSession.isAdmin}
               deposits={deposits}
               withdrawals={withdrawals}
               transactions={transactions}
-              onOpenRecharge={() => setUpiModalOpen(true)}
+              onOpenRecharge={handleOpenRecharge}
               onOpenAdmin={() => setAdminOpen(true)}
+              onMemberLogin={(session) => setMemberSession(session)}
+              onMemberLogout={() => setMemberSession(null)}
               onToast={pushToast}
             />
           </div>
@@ -466,7 +570,7 @@ function ChromaWinApp() {
       <UpiModal
         isOpen={upiModalOpen}
         uid={activeUid}
-        email={wallet.email}
+        email={memberSession?.email || wallet.email}
         deposits={deposits}
         gatewayConfig={gatewayConfig}
         isAdmin={authSession.isAdmin}
@@ -480,17 +584,19 @@ function ChromaWinApp() {
         onClose={() => setRulesModalOpen(false)}
       />
 
-      <AdminPanel
-        isOpen={adminOpen}
-        uid={activeUid}
-        isFirebaseAdmin={authSession.isAdmin}
-        activeMode={activeMode}
-        currentDisplayPeriod={clock.displayPeriod}
-        gameSettings={gameSettings}
-        gatewayConfig={gatewayConfig}
-        onClose={() => setAdminOpen(false)}
-        onToast={pushToast}
-      />
+      {authSession.isAdmin && (
+        <AdminPanel
+          isOpen={adminOpen}
+          uid={activeUid}
+          isFirebaseAdmin={authSession.isAdmin}
+          activeMode={activeMode}
+          currentDisplayPeriod={clock.displayPeriod}
+          gameSettings={gameSettings}
+          gatewayConfig={gatewayConfig}
+          onClose={() => setAdminOpen(false)}
+          onToast={pushToast}
+        />
+      )}
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </div>

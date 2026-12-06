@@ -28,7 +28,7 @@ export function WalletCard({
             <Wallet className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
             <span>Available Balance</span>
             <span aria-hidden="true">·</span>
-            <span>{isSandbox ? 'Sandbox Wallet' : 'Live Sync'}</span>
+            <span>{isSandbox ? 'Login to Play' : 'Live Sync'}</span>
           </div>
           <p className="mt-1.5 text-3xl sm:text-4xl font-bold tracking-tight font-mono tabular-nums text-white truncate">
             ₹ {formatted}

@@ -10,7 +10,6 @@ import {
 } from 'firebase/auth';
 import {
   doc,
-  getDoc,
   runTransaction,
   serverTimestamp,
 } from 'firebase/firestore';
@@ -24,6 +23,13 @@ import {
 } from '../config/firebase';
 import { OperationType } from '../types/game';
 
+export interface MemberSession {
+  userId10: string;
+  email: string;
+  displayName: string;
+  token: string;
+}
+
 export interface AuthSessionState {
   authReady: boolean;
   user: User | null;
@@ -34,15 +40,11 @@ const pendingWalletInit = new Map<string, Promise<void>>();
 
 export async function checkIsFirebaseAdmin(user: User | null): Promise<boolean> {
   if (!user || !isFirebaseConfigured) return false;
-  if (user.email === ADMIN_EMAIL && user.emailVerified) {
-    return true;
-  }
-  try {
-    const adminSnap = await getDoc(doc(db, 'admins', user.uid));
-    return adminSnap.exists();
-  } catch {
-    return false;
-  }
+  return Boolean(
+    user.email &&
+      user.email.toLowerCase() === ADMIN_EMAIL.toLowerCase() &&
+      user.emailVerified
+  );
 }
 
 export async function ensureUserWalletDoc(user: User): Promise<void> {
@@ -199,3 +201,61 @@ export async function signOutUser(): Promise<void> {
   if (!isFirebaseConfigured || !auth) return;
   await signOut(auth);
 }
+
+export async function registerMemberByEmail(
+  email: string,
+  displayName: string
+): Promise<{
+  userId10: string;
+  password: string;
+  email: string;
+  displayName: string;
+  token: string;
+}> {
+  const res = await fetch('/api/auth/register-id', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, displayName }),
+  });
+  const data = (await res.json()) as Record<string, unknown>;
+  if (!res.ok) {
+    throw new Error(
+      typeof data.error === 'string'
+        ? data.error
+        : 'Failed to generate User ID and Password.'
+    );
+  }
+  return {
+    userId10: String(data.userId10 || ''),
+    password: String(data.password || ''),
+    email: String(data.email || ''),
+    displayName: String(data.displayName || ''),
+    token: String(data.token || ''),
+  };
+}
+
+export async function loginMemberWithId(
+  userId: string,
+  password: string
+): Promise<MemberSession> {
+  const res = await fetch('/api/auth/login-id', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ userId, password }),
+  });
+  const data = (await res.json()) as Record<string, unknown>;
+  if (!res.ok) {
+    throw new Error(
+      typeof data.error === 'string'
+        ? data.error
+        : 'Invalid User ID or Password.'
+    );
+  }
+  return {
+    userId10: String(data.userId10 || ''),
+    email: String(data.email || ''),
+    displayName: String(data.displayName || ''),
+    token: String(data.token || ''),
+  };
+}
+

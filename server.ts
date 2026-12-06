@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express, { type Request, type Response } from 'express';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +12,236 @@ const PORT = 3000;
 const app = express();
 
 app.use(express.json({ limit: '64kb' }));
+
+// Ephemeral fallback signing key when SESSION_SECRET is unset
+const SESSION_SIGNING_KEY =
+  (process.env.SESSION_SECRET || '').trim() ||
+  crypto.randomBytes(32).toString('hex');
+
+const DATA_DIR = path.resolve(__dirname, '.data');
+const MEMBERS_FILE = path.join(DATA_DIR, 'members.json');
+
+interface StoredMember {
+  userId10: string;
+  email: string;
+  displayName: string;
+  salt: string;
+  hash: string;
+  createdAt: string;
+}
+
+function loadMembers(): StoredMember[] {
+  try {
+    if (!fs.existsSync(MEMBERS_FILE)) return [];
+    const raw = fs.readFileSync(MEMBERS_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as StoredMember[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveMembers(members: StoredMember[]): void {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+  const tempFile = `${MEMBERS_FILE}.tmp`;
+  fs.writeFileSync(tempFile, JSON.stringify(members, null, 2), 'utf8');
+  fs.renameSync(tempFile, MEMBERS_FILE);
+}
+
+function generateUnique10DigitId(existingIds: Set<string>): string {
+  for (let attempt = 0; attempt < 25; attempt++) {
+    const id = String(crypto.randomInt(1000000000, 10000000000));
+    if (!existingIds.has(id)) return id;
+  }
+  return String(Date.now()).slice(-10).padStart(10, '9');
+}
+
+function generate10CharCapitalPassword(): string {
+  const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const digits = '23456789';
+  const chars: string[] = [];
+  for (let i = 0; i < 6; i++) {
+    chars.push(letters[crypto.randomInt(0, letters.length)]);
+  }
+  for (let i = 0; i < 4; i++) {
+    chars.push(digits[crypto.randomInt(0, digits.length)]);
+  }
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(0, i + 1);
+    const tmp = chars[i];
+    chars[i] = chars[j];
+    chars[j] = tmp;
+  }
+  return chars.join('');
+}
+
+function hashPassword(password: string, salt: string): string {
+  return crypto.scryptSync(password, salt, 64).toString('hex');
+}
+
+function signMemberToken(payload: {
+  userId10: string;
+  email: string;
+  displayName: string;
+}): string {
+  const data = {
+    ...payload,
+    exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
+  };
+  const body = Buffer.from(JSON.stringify(data), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', SESSION_SIGNING_KEY)
+    .update(body)
+    .digest('base64url');
+  return `${body}.${sig}`;
+}
+
+function verifyMemberToken(token: string): {
+  userId10: string;
+  email: string;
+  displayName: string;
+} | null {
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [body, sig] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', SESSION_SIGNING_KEY)
+    .update(body)
+    .digest('base64url');
+  const sigBuf = Buffer.from(sig);
+  const expBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(body, 'base64url').toString('utf8')
+    ) as { userId10: string; email: string; displayName: string; exp: number };
+    if (!parsed || typeof parsed.exp !== 'number' || Date.now() > parsed.exp) {
+      return null;
+    }
+    return {
+      userId10: parsed.userId10,
+      email: parsed.email,
+      displayName: parsed.displayName,
+    };
+  } catch {
+    return null;
+  }
+}
+
+app.post('/api/auth/register-id', (req: Request, res: Response) => {
+  try {
+    const body = req.body as Record<string, unknown>;
+    const rawEmail = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const rawName = typeof body?.displayName === 'string' ? body.displayName.trim() : '';
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail) || rawEmail.length > 120) {
+      res.status(400).json({ error: 'Please enter a valid Email ID.' });
+      return;
+    }
+
+    const members = loadMembers();
+    const existingIds = new Set(members.map((m) => m.userId10));
+    const userId10 = generateUnique10DigitId(existingIds);
+    const password = generate10CharCapitalPassword();
+    const salt = crypto.randomBytes(16).toString('hex');
+    const hash = hashPassword(password, salt);
+    const displayName =
+      (rawName || rawEmail.split('@')[0] || 'Player').slice(0, 60);
+
+    const member: StoredMember = {
+      userId10,
+      email: rawEmail,
+      displayName,
+      salt,
+      hash,
+      createdAt: new Date().toISOString(),
+    };
+
+    members.push(member);
+    saveMembers(members);
+
+    const token = signMemberToken({ userId10, email: rawEmail, displayName });
+    res.json({
+      userId10,
+      password,
+      email: rawEmail,
+      displayName,
+      token,
+    });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Failed to create account.',
+    });
+  }
+});
+
+app.post('/api/auth/login-id', (req: Request, res: Response) => {
+  try {
+    const body = req.body as Record<string, unknown>;
+    const userId10 =
+      typeof body?.userId === 'string' ? body.userId.replace(/\D/g, '') : '';
+    const password =
+      typeof body?.password === 'string' ? body.password.trim().toUpperCase() : '';
+
+    if (!/^[0-9]{10}$/.test(userId10)) {
+      res.status(400).json({ error: 'User ID must be exactly 10 digits.' });
+      return;
+    }
+    if (!/^[A-Z0-9]{10}$/.test(password)) {
+      res
+        .status(400)
+        .json({ error: 'Password must be 10 capital letters/numbers.' });
+      return;
+    }
+
+    const members = loadMembers();
+    const member = members.find((m) => m.userId10 === userId10);
+    if (!member) {
+      res.status(401).json({ error: 'Invalid 10-digit User ID or Password.' });
+      return;
+    }
+
+    const computed = hashPassword(password, member.salt);
+    const bufA = Buffer.from(computed, 'hex');
+    const bufB = Buffer.from(member.hash, 'hex');
+    if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
+      res.status(401).json({ error: 'Invalid 10-digit User ID or Password.' });
+      return;
+    }
+
+    const token = signMemberToken({
+      userId10: member.userId10,
+      email: member.email,
+      displayName: member.displayName,
+    });
+
+    res.json({
+      userId10: member.userId10,
+      email: member.email,
+      displayName: member.displayName,
+      token,
+    });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Login failed.',
+    });
+  }
+});
+
+app.get('/api/auth/session', (req: Request, res: Response) => {
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const verified = token ? verifyMemberToken(token) : null;
+  if (!verified) {
+    res.status(401).json({ error: 'Unauthorized' });
+    return;
+  }
+  res.json(verified);
+});
 
 function getCashfreeCredentials(): { appId: string; secretKey: string } {
   const appId = (process.env.CASHFREE_APP_ID || '').trim();

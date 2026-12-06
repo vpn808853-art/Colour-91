@@ -378,6 +378,17 @@ export function AdminPanel({
     }
   };
 
+  useEffect(() => {
+    if (!isFirebaseAdmin) {
+      setUnlocked(false);
+      setPin('');
+    }
+  }, [isFirebaseAdmin]);
+
+  if (!isFirebaseAdmin) {
+    return null;
+  }
+
   const activeOverrideColor: ColorChoice | 'random' =
     activeOverrideNum === null
       ? 'random'
