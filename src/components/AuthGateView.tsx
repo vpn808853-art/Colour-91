@@ -1,21 +1,25 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowRight,
   Check,
+  Clock,
   Copy,
+  FileText,
   KeyRound,
-  LogIn,
   Mail,
   ShieldCheck,
   User as UserIcon,
+  X,
+  Zap,
 } from 'lucide-react';
 import {
   loginMemberWithId,
   MemberSession,
+  oneClickSignupMember,
   registerMemberByEmail,
-  signInWithGoogle,
 } from '../services/authService';
 import { ToastKind } from '../types/game';
+import { SettingsPolicyModal } from './SettingsPolicyModal';
 
 interface AuthGateViewProps {
   onMemberLogin: (session: MemberSession) => void;
@@ -32,11 +36,16 @@ interface GeneratedCredentials {
 export function AuthGateView({ onMemberLogin, onToast }: AuthGateViewProps) {
   const [authTab, setAuthTab] = useState<'signup' | 'login'>('signup');
 
-  // Sign Up state (Email -> Name -> Continue -> 10-digit ID + 10-char Capital Password)
+  // Sign Up state (Email -> Name -> Continue OR One-Click Sign Up)
   const [email, setEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [generatedCreds, setGeneratedCreds] =
     useState<GeneratedCredentials | null>(null);
+
+  // 1-Minute (60-second) Credentials Popup state
+  const [credsPopupOpen, setCredsPopupOpen] = useState(false);
+  const [secondsLeft, setSecondsLeft] = useState(60);
+  const [hasCopiedCreds, setHasCopiedCreds] = useState(false);
   const [copiedField, setCopiedField] = useState<'id' | 'pass' | 'both' | null>(
     null
   );
@@ -46,34 +55,63 @@ export function AuthGateView({ onMemberLogin, onToast }: AuthGateViewProps) {
   const [loginPassword, setLoginPassword] = useState('');
   const [busy, setBusy] = useState(false);
 
+  // Policy modal
+  const [policyOpen, setPolicyOpen] = useState(false);
+
+  // 60-second countdown timer while popup is open
+  useEffect(() => {
+    if (!credsPopupOpen) return;
+    if (secondsLeft <= 0) {
+      setCredsPopupOpen(false);
+      setAuthTab('login');
+      return;
+    }
+    const timer = setTimeout(() => {
+      setSecondsLeft((prev) => prev - 1);
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [credsPopupOpen, secondsLeft]);
+
+  const openCredentialsPopup = (creds: GeneratedCredentials) => {
+    setGeneratedCreds(creds);
+    setHasCopiedCreds(false);
+    setCopiedField(null);
+    setSecondsLeft(60);
+    setCredsPopupOpen(true);
+  };
+
   const handleCopy = async (text: string, field: 'id' | 'pass' | 'both') => {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedField(field);
+      setHasCopiedCreds(true);
       setTimeout(() => setCopiedField(null), 1800);
-      onToast('success', 'Copied!', 'Saved to clipboard.');
+      onToast('success', 'Copied!', 'Ab Login tab me ID & Password daal kar login karein.');
     } catch {
+      setHasCopiedCreds(true);
       onToast('error', 'Copy failed', 'Please select and copy manually.');
     }
   };
 
-  const handleCreateId = async (e: React.FormEvent) => {
+  const handleProceedToLogin = () => {
+    setCredsPopupOpen(false);
+    setAuthTab('login');
+  };
+
+  const handleCreateIdByEmail = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email.trim() || !displayName.trim() || busy) return;
     setBusy(true);
     try {
       const res = await registerMemberByEmail(email.trim(), displayName.trim());
-      setGeneratedCreds({
+      openCredentialsPopup({
         userId10: res.userId10,
         password: res.password,
         email: res.email,
         displayName: res.displayName,
       });
-      onToast(
-        'success',
-        '10-Digit User ID & Password Created!',
-        'Copy your ID and password, then click Proceed to Login.'
-      );
+      setEmail('');
+      setDisplayName('');
     } catch (err) {
       onToast(
         'error',
@@ -85,13 +123,31 @@ export function AuthGateView({ onMemberLogin, onToast }: AuthGateViewProps) {
     }
   };
 
+  const handleOneClickSignUp = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const res = await oneClickSignupMember();
+      openCredentialsPopup({
+        userId10: res.userId10,
+        password: res.password,
+        email: '',
+        displayName: res.displayName,
+      });
+    } catch (err) {
+      onToast(
+        'error',
+        'One-Click Sign Up failed',
+        err instanceof Error ? err.message : undefined
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleLoginWithId = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (
-      loginUserId.length !== 10 ||
-      loginPassword.length !== 10 ||
-      busy
-    ) {
+    if (loginUserId.length !== 10 || loginPassword.length !== 10 || busy) {
       return;
     }
     setBusy(true);
@@ -101,6 +157,7 @@ export function AuthGateView({ onMemberLogin, onToast }: AuthGateViewProps) {
         loginPassword.trim().toUpperCase()
       );
       setGeneratedCreds(null);
+      setCredsPopupOpen(false);
       setLoginUserId('');
       setLoginPassword('');
       onMemberLogin(session);
@@ -109,23 +166,6 @@ export function AuthGateView({ onMemberLogin, onToast }: AuthGateViewProps) {
       onToast(
         'error',
         'Login failed',
-        err instanceof Error ? err.message : undefined
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleGoogleSignIn = async () => {
-    if (busy) return;
-    setBusy(true);
-    try {
-      await signInWithGoogle();
-      onToast('success', 'Signed in with Google', 'Welcome to ArkingWin!');
-    } catch (err) {
-      onToast(
-        'error',
-        'Google Sign-In failed',
         err instanceof Error ? err.message : undefined
       );
     } finally {
@@ -146,8 +186,8 @@ export function AuthGateView({ onMemberLogin, onToast }: AuthGateViewProps) {
             Welcome to ArkingWin
           </h1>
           <p className="text-xs sm:text-sm text-slate-500">
-            Sign up with Email &amp; Name to get your 10-digit User ID &amp;
-            Password, or log in to enter Home.
+            Use One-Click Sign Up or Email to get your 10-digit User ID &amp;
+            CAPITAL password, then log in.
           </p>
         </div>
 
@@ -180,128 +220,32 @@ export function AuthGateView({ onMemberLogin, onToast }: AuthGateViewProps) {
           </div>
 
           {authTab === 'signup' ? (
-            generatedCreds ? (
-              <div className="space-y-4">
-                <div className="rounded-2xl border-2 border-emerald-500 bg-emerald-50/80 p-4 space-y-3.5">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
-                      <KeyRound className="w-4 h-4" />
-                    </div>
-                    <div className="min-w-0">
-                      <h2 className="text-sm font-extrabold text-emerald-950">
-                        Account ID Ready!
-                      </h2>
-                      <p className="text-[11px] text-emerald-800 truncate">
-                        {generatedCreds.displayName} · {generatedCreds.email}
-                      </p>
-                    </div>
-                  </div>
+            <div className="space-y-4">
+              {/* One-Click Sign Up */}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleOneClickSignUp}
+                className="w-full min-h-[48px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.99]"
+              >
+                <Zap className="w-4 h-4 text-amber-400" />
+                <span>
+                  {busy ? 'Creating Account...' : 'One-Click Sign Up (Instant ID)'}
+                </span>
+              </button>
 
-                  <p className="text-xs font-medium text-emerald-900 leading-relaxed">
-                    Copy your 10-digit User ID and 10-character CAPITAL password
-                    below, then log in to open the Home page.
-                  </p>
-
-                  <div className="space-y-2.5">
-                    <div className="bg-white border border-emerald-200 rounded-xl p-3 flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                          10-Digit User ID
-                        </p>
-                        <p className="text-lg font-extrabold font-mono tabular-nums tracking-wider text-slate-900">
-                          {generatedCreds.userId10}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleCopy(generatedCreds.userId10, 'id')
-                        }
-                        className="min-h-[38px] px-3 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5 shrink-0"
-                      >
-                        {copiedField === 'id' ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-600" />
-                        ) : (
-                          <Copy className="w-3.5 h-3.5" />
-                        )}
-                        <span>{copiedField === 'id' ? 'Copied' : 'Copy'}</span>
-                      </button>
-                    </div>
-
-                    <div className="bg-white border border-emerald-200 rounded-xl p-3 flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                          10-Char Capital Password
-                        </p>
-                        <p className="text-lg font-extrabold font-mono tracking-wider text-slate-900">
-                          {generatedCreds.password}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleCopy(generatedCreds.password, 'pass')
-                        }
-                        className="min-h-[38px] px-3 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5 shrink-0"
-                      >
-                        {copiedField === 'pass' ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-600" />
-                        ) : (
-                          <Copy className="w-3.5 h-3.5" />
-                        )}
-                        <span>
-                          {copiedField === 'pass' ? 'Copied' : 'Copy'}
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleCopy(
-                        `User ID: ${generatedCreds.userId10}\nPassword: ${generatedCreds.password}`,
-                        'both'
-                      )
-                    }
-                    className="w-full min-h-[40px] rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    {copiedField === 'both' ? (
-                      <Check className="w-4 h-4" />
-                    ) : (
-                      <Copy className="w-4 h-4" />
-                    )}
-                    <span>
-                      {copiedField === 'both'
-                        ? 'Copied Both ID & Password!'
-                        : 'Copy Both ID & Password'}
-                    </span>
-                  </button>
+              <div className="relative py-0.5">
+                <div className="absolute inset-0 flex items-center">
+                  <div className="w-full border-t border-slate-200" />
                 </div>
-
-                <button
-                  type="button"
-                  onClick={() => setAuthTab('login')}
-                  className="w-full min-h-[46px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold flex items-center justify-center gap-2 transition-colors"
-                >
-                  <span>Go to Login</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setGeneratedCreds(null);
-                    setEmail('');
-                    setDisplayName('');
-                  }}
-                  className="w-full text-xs font-semibold text-slate-500 hover:text-slate-800 py-1"
-                >
-                  Create another account
-                </button>
+                <div className="relative flex justify-center text-[11px] uppercase tracking-wider">
+                  <span className="bg-white px-2.5 text-slate-400 font-semibold">
+                    Or sign up with Email &amp; Name
+                  </span>
+                </div>
               </div>
-            ) : (
-              <form onSubmit={handleCreateId} className="space-y-3.5">
+
+              <form onSubmit={handleCreateIdByEmail} className="space-y-3.5">
                 <div>
                   <label
                     htmlFor="gate-email"
@@ -348,7 +292,9 @@ export function AuthGateView({ onMemberLogin, onToast }: AuthGateViewProps) {
 
                 <button
                   type="submit"
-                  disabled={busy || !email.trim() || displayName.trim().length < 2}
+                  disabled={
+                    busy || !email.trim() || displayName.trim().length < 2
+                  }
                   className="w-full min-h-[46px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-bold flex items-center justify-center gap-2 transition-colors"
                 >
                   <span>
@@ -359,13 +305,26 @@ export function AuthGateView({ onMemberLogin, onToast }: AuthGateViewProps) {
                   <ArrowRight className="w-4 h-4" />
                 </button>
               </form>
-            )
+
+              {generatedCreds && !credsPopupOpen && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSecondsLeft(60);
+                    setCredsPopupOpen(true);
+                  }}
+                  className="w-full py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold hover:bg-emerald-100 transition-colors"
+                >
+                  View Last Generated ID ({generatedCreds.userId10})
+                </button>
+              )}
+            </div>
           ) : (
             <form onSubmit={handleLoginWithId} className="space-y-3.5">
               {generatedCreds && (
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 flex items-center justify-between gap-2">
                   <div className="min-w-0 text-[11px] text-emerald-950">
-                    <span className="font-bold">Generated:</span>{' '}
+                    <span className="font-bold">Saved ID:</span>{' '}
                     <span className="font-mono font-bold">
                       {generatedCreds.userId10}
                     </span>{' '}
@@ -451,29 +410,166 @@ export function AuthGateView({ onMemberLogin, onToast }: AuthGateViewProps) {
             </form>
           )}
 
-          {/* Divider + Google Sign-Up / Sign-In */}
-          <div className="relative py-1">
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-slate-200" />
-            </div>
-            <div className="relative flex justify-center text-[11px] uppercase tracking-wider">
-              <span className="bg-white px-2.5 text-slate-400 font-semibold">
-                Or continue with Google
-              </span>
-            </div>
+          {/* Terms & Policy Footer */}
+          <div className="pt-3 border-t border-slate-100 text-center">
+            <button
+              type="button"
+              onClick={() => setPolicyOpen(true)}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 transition-colors"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>Terms &amp; Conditions · Privacy Policy</span>
+            </button>
           </div>
-
-          <button
-            type="button"
-            disabled={busy}
-            onClick={handleGoogleSignIn}
-            className="w-full min-h-[44px] px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-900 text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
-          >
-            <LogIn className="w-4 h-4" />
-            <span>Continue with Google</span>
-          </button>
         </section>
       </div>
+
+      {/* 1-Minute Credentials Popup Modal */}
+      {credsPopupOpen && generatedCreds && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Generated User ID and Password"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs"
+        >
+          <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-emerald-200 overflow-hidden">
+            <div className="bg-slate-900 text-white px-5 py-4 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
+                  <KeyRound className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-sm font-extrabold truncate">
+                    Save Your Login ID &amp; Password
+                  </h2>
+                  <p className="text-[11px] text-slate-300 truncate">
+                    {generatedCreds.displayName}
+                    {generatedCreds.email ? ` · ${generatedCreds.email}` : ''}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-300 text-xs font-mono font-bold tabular-nums">
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>{secondsLeft}s</span>
+                </span>
+                {hasCopiedCreds && (
+                  <button
+                    type="button"
+                    onClick={handleProceedToLogin}
+                    aria-label="Close popup"
+                    className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Copy your <strong>10-digit User ID</strong> and{' '}
+                <strong>10-character CAPITAL password</strong> below before this
+                popup closes ({secondsLeft}s remaining). You will use them on
+                the Login screen.
+              </p>
+
+              <div className="space-y-2.5">
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      10-Digit User ID
+                    </p>
+                    <p className="text-lg font-extrabold font-mono tabular-nums tracking-wider text-slate-900">
+                      {generatedCreds.userId10}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(generatedCreds.userId10, 'id')}
+                    className="min-h-[38px] px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-800 flex items-center gap-1.5 shrink-0"
+                  >
+                    {copiedField === 'id' ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    <span>{copiedField === 'id' ? 'Copied' : 'Copy'}</span>
+                  </button>
+                </div>
+
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      10-Char Capital Password
+                    </p>
+                    <p className="text-lg font-extrabold font-mono tracking-wider text-slate-900">
+                      {generatedCreds.password}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(generatedCreds.password, 'pass')}
+                    className="min-h-[38px] px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-800 flex items-center gap-1.5 shrink-0"
+                  >
+                    {copiedField === 'pass' ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    <span>{copiedField === 'pass' ? 'Copied' : 'Copy'}</span>
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() =>
+                  handleCopy(
+                    `User ID: ${generatedCreds.userId10}\nPassword: ${generatedCreds.password}`,
+                    'both'
+                  )
+                }
+                className="w-full min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold flex items-center justify-center gap-2 transition-colors"
+              >
+                {copiedField === 'both' ? (
+                  <Check className="w-4 h-4" />
+                ) : (
+                  <Copy className="w-4 h-4" />
+                )}
+                <span>
+                  {copiedField === 'both'
+                    ? 'Copied Both ID & Password!'
+                    : 'Copy Both ID & Password'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={!hasCopiedCreds}
+                onClick={handleProceedToLogin}
+                className="w-full min-h-[44px] rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-sm font-bold flex items-center justify-center gap-2 transition-colors"
+              >
+                <span>
+                  {hasCopiedCreds
+                    ? 'Copied! Go to Login'
+                    : 'Copy ID & Password First to Login'}
+                </span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <SettingsPolicyModal
+        isOpen={policyOpen}
+        policyOnly
+        initialTab="policy"
+        onClose={() => setPolicyOpen(false)}
+        onToast={onToast}
+      />
     </div>
   );
 }

@@ -16,6 +16,9 @@ let activeScope: {
   id: string | null;
   displayName?: string;
   email?: string;
+  address?: string;
+  city?: string;
+  pincode?: string;
 } = { id: null };
 
 function getStorageKey(): string {
@@ -25,12 +28,38 @@ function getStorageKey(): string {
 }
 
 export function setSandboxScope(
-  scope: { id: string; displayName: string; email: string } | null
+  scope: {
+    id: string;
+    displayName: string;
+    email: string;
+    address?: string;
+    city?: string;
+    pincode?: string;
+  } | null
 ): void {
   activeScope = scope
-    ? { id: scope.id, displayName: scope.displayName, email: scope.email }
+    ? {
+        id: scope.id,
+        displayName: scope.displayName,
+        email: scope.email,
+        address: scope.address || '',
+        city: scope.city || '',
+        pincode: scope.pincode || '',
+      }
     : { id: null };
   const current = loadSandboxState();
+  if (scope) {
+    current.wallet = {
+      ...current.wallet,
+      displayName: scope.displayName || current.wallet.displayName,
+      email: scope.email || current.wallet.email,
+      address: scope.address ?? current.wallet.address ?? '',
+      city: scope.city ?? current.wallet.city ?? '',
+      pincode: scope.pincode ?? current.wallet.pincode ?? '',
+    };
+    saveSandboxState(current);
+    return;
+  }
   listeners.forEach((fn) => fn(current));
 }
 

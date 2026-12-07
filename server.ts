@@ -25,6 +25,9 @@ interface StoredMember {
   userId10: string;
   email: string;
   displayName: string;
+  address?: string;
+  city?: string;
+  pincode?: string;
   salt: string;
   hash: string;
   createdAt: string;
@@ -223,11 +226,118 @@ app.post('/api/auth/login-id', (req: Request, res: Response) => {
       userId10: member.userId10,
       email: member.email,
       displayName: member.displayName,
+      address: member.address || '',
+      city: member.city || '',
+      pincode: member.pincode || '',
       token,
     });
   } catch (err) {
     res.status(500).json({
       error: err instanceof Error ? err.message : 'Login failed.',
+    });
+  }
+});
+
+app.post('/api/auth/one-click-signup', (_req: Request, res: Response) => {
+  try {
+    const members = loadMembers();
+    const existingIds = new Set(members.map((m) => m.userId10));
+    const userId10 = generateUnique10DigitId(existingIds);
+    const password = generate10CharCapitalPassword();
+    const salt = crypto.randomBytes(16).toString('hex');
+    const hash = hashPassword(password, salt);
+    const displayName = `Player ${userId10.slice(-4)}`;
+
+    const member: StoredMember = {
+      userId10,
+      email: '',
+      displayName,
+      address: '',
+      city: '',
+      pincode: '',
+      salt,
+      hash,
+      createdAt: new Date().toISOString(),
+    };
+
+    members.push(member);
+    saveMembers(members);
+
+    res.json({
+      userId10,
+      password,
+      displayName,
+    });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'One-click signup failed.',
+    });
+  }
+});
+
+app.post('/api/member/profile', (req: Request, res: Response) => {
+  try {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ')
+      ? authHeader.slice(7).trim()
+      : '';
+    const verified = token ? verifyMemberToken(token) : null;
+    if (!verified) {
+      res.status(401).json({ error: 'Unauthorized session. Please login again.' });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown>;
+    const displayName =
+      typeof body?.displayName === 'string' ? body.displayName.trim().slice(0, 60) : '';
+    const address =
+      typeof body?.address === 'string' ? body.address.trim().slice(0, 240) : '';
+    const city =
+      typeof body?.city === 'string' ? body.city.trim().slice(0, 80) : '';
+    const pincode =
+      typeof body?.pincode === 'string'
+        ? body.pincode.replace(/[^a-zA-Z0-9 -]/g, '').trim().slice(0, 16)
+        : '';
+
+    if (displayName.length < 2) {
+      res.status(400).json({ error: 'Name must be at least 2 characters.' });
+      return;
+    }
+
+    const members = loadMembers();
+    const idx = members.findIndex((m) => m.userId10 === verified.userId10);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Member account not found.' });
+      return;
+    }
+
+    members[idx] = {
+      ...members[idx],
+      displayName,
+      address,
+      city,
+      pincode,
+    };
+    saveMembers(members);
+
+    const nextToken = signMemberToken({
+      userId10: members[idx].userId10,
+      email: members[idx].email,
+      displayName: members[idx].displayName,
+    });
+
+    res.json({
+      userId10: members[idx].userId10,
+      email: members[idx].email,
+      displayName: members[idx].displayName,
+      address: members[idx].address || '',
+      city: members[idx].city || '',
+      pincode: members[idx].pincode || '',
+      token: nextToken,
+    });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Failed to update profile.',
     });
   }
 });

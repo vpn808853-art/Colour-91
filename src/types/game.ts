@@ -40,6 +40,9 @@ export interface UserWallet {
   balance: number;
   totalDeposited: number;
   totalWithdrawn: number;
+  address?: string;
+  city?: string;
+  pincode?: string;
   lastWinBetId?: string;
   createdAt?: unknown;
   updatedAt?: unknown;

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Home, LogIn, Shield, Trophy, User } from 'lucide-react';
+import { Home, LogIn, Settings, Shield, Trophy, User } from 'lucide-react';
 import { SANDBOX_UID, testFirestoreConnection } from './config/firebase';
 import {
   AuthSessionState,
@@ -52,6 +52,7 @@ import { HomeView } from './components/HomeView';
 import { MyAccountView } from './components/MyAccountView';
 import { RecordsTable } from './components/RecordsTable';
 import { RulesModal } from './components/RulesModal';
+import { SettingsPolicyModal } from './components/SettingsPolicyModal';
 import { ToastContainer } from './components/ToastContainer';
 import { UpiModal } from './components/UpiModal';
 import { WalletCard } from './components/WalletCard';
@@ -92,6 +93,8 @@ function ArkingWinApp() {
   }>({ open: false, type: 'color', value: 'green' });
   const [upiModalOpen, setUpiModalOpen] = useState(false);
   const [rulesModalOpen, setRulesModalOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<'profile' | 'policy'>('profile');
   const [adminOpen, setAdminOpen] = useState(false);
   const [gameSettings, setGameSettings] = useState<GameSettings>(() => getGameSettings());
   const [gatewayConfig, setGatewayConfig] = useState<PaymentGatewayConfig>(() =>
@@ -139,6 +142,9 @@ function ArkingWinApp() {
         id: memberSession.userId10,
         displayName: memberSession.displayName,
         email: memberSession.email,
+        address: memberSession.address,
+        city: memberSession.city,
+        pincode: memberSession.pincode,
       });
     } else {
       setSandboxScope(null);
@@ -393,6 +399,19 @@ function ArkingWinApp() {
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setSettingsTab('profile');
+                setSettingsOpen(true);
+              }}
+              aria-label="Open Settings and Policy"
+              className="min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+            >
+              <Settings className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Settings</span>
+            </button>
+
             {authSession.isAdmin ? (
               <button
                 type="button"
@@ -514,7 +533,10 @@ function ArkingWinApp() {
               transactions={transactions}
               onOpenRecharge={handleOpenRecharge}
               onOpenAdmin={() => setAdminOpen(true)}
-              onMemberLogin={(session) => setMemberSession(session)}
+              onOpenSettings={(tab) => {
+                setSettingsTab(tab);
+                setSettingsOpen(true);
+              }}
               onMemberLogout={() => setMemberSession(null)}
               onToast={pushToast}
             />
@@ -582,6 +604,17 @@ function ArkingWinApp() {
         isOpen={rulesModalOpen}
         gameSettings={gameSettings}
         onClose={() => setRulesModalOpen(false)}
+      />
+
+      <SettingsPolicyModal
+        isOpen={settingsOpen}
+        initialTab={settingsTab}
+        uid={activeUid}
+        memberSession={memberSession}
+        wallet={wallet}
+        onMemberSessionUpdate={(updated) => setMemberSession(updated)}
+        onClose={() => setSettingsOpen(false)}
+        onToast={pushToast}
       />
 
       {authSession.isAdmin && (

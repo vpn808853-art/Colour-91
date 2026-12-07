@@ -12,6 +12,7 @@ import {
   doc,
   runTransaction,
   serverTimestamp,
+  updateDoc,
 } from 'firebase/firestore';
 import {
   ADMIN_EMAIL,
@@ -27,6 +28,9 @@ export interface MemberSession {
   userId10: string;
   email: string;
   displayName: string;
+  address?: string;
+  city?: string;
+  pincode?: string;
   token: string;
 }
 
@@ -255,7 +259,108 @@ export async function loginMemberWithId(
     userId10: String(data.userId10 || ''),
     email: String(data.email || ''),
     displayName: String(data.displayName || ''),
+    address: typeof data.address === 'string' ? data.address : '',
+    city: typeof data.city === 'string' ? data.city : '',
+    pincode: typeof data.pincode === 'string' ? data.pincode : '',
     token: String(data.token || ''),
   };
+}
+
+export async function oneClickSignupMember(): Promise<{
+  userId10: string;
+  password: string;
+  displayName: string;
+}> {
+  const res = await fetch('/api/auth/one-click-signup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+  });
+  const data = (await res.json()) as Record<string, unknown>;
+  if (!res.ok) {
+    throw new Error(
+      typeof data.error === 'string'
+        ? data.error
+        : 'One-click signup failed.'
+    );
+  }
+  return {
+    userId10: String(data.userId10 || ''),
+    password: String(data.password || ''),
+    displayName: String(data.displayName || ''),
+  };
+}
+
+export async function updateMemberProfile(params: {
+  token: string;
+  displayName: string;
+  address: string;
+  city: string;
+  pincode: string;
+}): Promise<MemberSession> {
+  const res = await fetch('/api/member/profile', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${params.token}`,
+    },
+    body: JSON.stringify({
+      displayName: params.displayName,
+      address: params.address,
+      city: params.city,
+      pincode: params.pincode,
+    }),
+  });
+  const data = (await res.json()) as Record<string, unknown>;
+  if (!res.ok) {
+    throw new Error(
+      typeof data.error === 'string'
+        ? data.error
+        : 'Failed to save profile settings.'
+    );
+  }
+  return {
+    userId10: String(data.userId10 || ''),
+    email: String(data.email || ''),
+    displayName: String(data.displayName || ''),
+    address: typeof data.address === 'string' ? data.address : '',
+    city: typeof data.city === 'string' ? data.city : '',
+    pincode: typeof data.pincode === 'string' ? data.pincode : '',
+    token: String(data.token || params.token),
+  };
+}
+
+export async function updateFirebaseUserProfile(
+  uid: string,
+  params: {
+    displayName: string;
+    address: string;
+    city: string;
+    pincode: string;
+  }
+): Promise<void> {
+  if (!isFirebaseConfigured || !db) {
+    throw new Error('Firebase is not configured.');
+  }
+  const cleanName = params.displayName.trim().slice(0, 80);
+  if (cleanName.length < 2) {
+    throw new Error('Name must be at least 2 characters.');
+  }
+  const path = `users/${uid}`;
+  try {
+    await updateDoc(doc(db, 'users', uid), {
+      displayName: cleanName,
+      address: params.address.trim().slice(0, 240),
+      city: params.city.trim().slice(0, 80),
+      pincode: params.pincode.trim().slice(0, 16),
+      updatedAt: serverTimestamp(),
+    });
+    if (auth?.currentUser && auth.currentUser.uid === uid) {
+      await updateProfile(auth.currentUser, { displayName: cleanName }).catch(
+        () => {}
+      );
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
 }
 
