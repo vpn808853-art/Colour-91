@@ -121,7 +121,7 @@ export function AuthGateView({ onMemberLogin, onToast }: AuthGateViewProps) {
     setBusy(true);
     try {
       await signInWithGoogle();
-      onToast('success', 'Signed in with Google', 'Welcome to ChromaWin!');
+      onToast('success', 'Signed in with Google', 'Welcome to ArkingWin!');
     } catch (err) {
       onToast(
         'error',
@@ -140,10 +140,10 @@ export function AuthGateView({ onMemberLogin, onToast }: AuthGateViewProps) {
         <div className="text-center space-y-1.5">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-900 text-white text-xs font-bold tracking-wide">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-            <span>ChromaWin Parity</span>
+            <span>ArkingWin Parity</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
-            Welcome to ChromaWin
+            Welcome to ArkingWin
           </h1>
           <p className="text-xs sm:text-sm text-slate-500">
             Sign up with Email &amp; Name to get your 10-digit User ID &amp;

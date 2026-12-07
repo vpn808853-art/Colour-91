@@ -36,8 +36,8 @@ import { round2 } from './gameEngine';
 import { loadSandboxState, saveSandboxState, subscribeSandboxState } from './sandboxStore';
 import { toMillis } from './walletService';
 
-export const MERCHANT_UPI_ID = 'chromawin.pay@okaxis';
-export const MERCHANT_NAME = 'ChromaWin Wallet';
+export const MERCHANT_UPI_ID = 'arkingwin.pay@okaxis';
+export const MERCHANT_NAME = 'ArkingWin Wallet';
 export const MIN_DEPOSIT = 100;
 export const MAX_DEPOSIT = 50000;
 export const MIN_WITHDRAWAL = 100;
@@ -231,7 +231,7 @@ export function buildUpiDeepLink(
     pn: merchantName.trim() || MERCHANT_NAME,
     am: amount.toFixed(2),
     cu: 'INR',
-    tn: `ChromaWin Recharge ${refId}`,
+    tn: `ArkingWin Recharge ${refId}`,
     tr: refId,
   });
   return `upi://pay?${params.toString()}`;
@@ -347,7 +347,7 @@ export async function creditSandboxCashfreeDeposit(params: {
   const deposit: UpiDeposit = {
     depositId,
     userId: SANDBOX_UID,
-    userEmail: state.wallet.email || 'demo@chromawin.local',
+    userEmail: state.wallet.email || 'demo@arkingwin.local',
     amount: params.amount,
     utr: numericRef,
     upiId: 'cashfree@pg',
@@ -500,7 +500,7 @@ export async function submitUpiDeposit(params: {
     const deposit: UpiDeposit = {
       depositId,
       userId: SANDBOX_UID,
-      userEmail: params.email || 'demo@chromawin.local',
+      userEmail: params.email || 'demo@arkingwin.local',
       amount: params.amount,
       utr: cleanUtr,
       upiId: activeUpiId,
@@ -518,7 +518,7 @@ export async function submitUpiDeposit(params: {
   const deposit: UpiDeposit = {
     depositId,
     userId: params.uid,
-    userEmail: (params.email || 'player@chromawin.app').slice(0, 120),
+    userEmail: (params.email || 'player@arkingwin.app').slice(0, 120),
     amount: params.amount,
     utr: cleanUtr,
     upiId: activeUpiId,
@@ -563,7 +563,7 @@ export async function requestUpiWithdrawal(params: {
     const withdrawal: UpiWithdrawal = {
       withdrawalId,
       userId: SANDBOX_UID,
-      userEmail: params.email || 'demo@chromawin.local',
+      userEmail: params.email || 'demo@arkingwin.local',
       amount: params.amount,
       upiId: cleanUpi,
       status: 'pending',
@@ -616,7 +616,7 @@ export async function requestUpiWithdrawal(params: {
       const wdDoc: UpiWithdrawal = {
         withdrawalId,
         userId: uid,
-        userEmail: (params.email || 'player@chromawin.app').slice(0, 120),
+        userEmail: (params.email || 'player@arkingwin.app').slice(0, 120),
         amount: params.amount,
         upiId: cleanUpi,
         status: 'pending',

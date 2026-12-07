@@ -278,7 +278,7 @@ app.post('/api/cashfree/create-order', async (req: Request, res: Response) => {
       body.customerEmail.includes('@') &&
       body.customerEmail.length <= 120
         ? body.customerEmail.trim()
-        : 'player@chromawin.app';
+        : 'player@arkingwin.app';
     const customerPhone =
       typeof body?.customerPhone === 'string' &&
       /^[0-9]{10}$/.test(body.customerPhone)
@@ -324,7 +324,7 @@ app.post('/api/cashfree/create-order', async (req: Request, res: Response) => {
         customer_email: customerEmail,
         customer_phone: customerPhone,
       },
-      order_note: `ChromaWin Wallet Recharge ${orderId}`,
+      order_note: `ArkingWin Wallet Recharge ${orderId}`,
     };
 
     if (returnUrl) {
@@ -457,7 +457,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`ChromaWin server listening on http://0.0.0.0:${PORT}`);
+    console.log(`ArkingWin server listening on http://0.0.0.0:${PORT}`);
   });
 }
 

@@ -66,7 +66,7 @@ const ZERO_WALLET: UserWallet = {
   totalWithdrawn: 0,
 };
 
-function ChromaWinApp() {
+function ArkingWinApp() {
   const [navTab, setNavTab] = useState<BottomNavTab>('home');
   const activeMode: GameMode = 'parity';
   const [clock, setClock] = useState<PeriodClockState>(() => getCurrentPeriodClock());
@@ -333,7 +333,7 @@ function ChromaWinApp() {
     return (
       <div className="min-h-screen bg-[#F4F6F9] flex items-center justify-center px-4">
         <div className="bg-white border border-slate-200 rounded-2xl px-6 py-5 text-center shadow-xs">
-          <p className="text-sm font-bold text-slate-900">ChromaWin</p>
+          <p className="text-sm font-bold text-slate-900">ArkingWin</p>
           <p className="text-xs text-slate-500 mt-1">Loading account...</p>
         </div>
       </div>
@@ -365,7 +365,7 @@ function ChromaWinApp() {
             onClick={() => handleSwitchTab('home')}
             className="text-lg font-extrabold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            ChromaWin
+            ArkingWin
           </button>
 
           <nav
@@ -606,7 +606,7 @@ function ChromaWinApp() {
 export default function App() {
   return (
     <ErrorBoundary>
-      <ChromaWinApp />
+      <ArkingWinApp />
     </ErrorBoundary>
   );
 }

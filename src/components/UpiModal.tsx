@@ -240,7 +240,7 @@ export function UpiModal({
       const order = await createCashfreeOrder({
         amount: numericAmount,
         customerId: uid || SANDBOX_UID,
-        customerEmail: email || 'player@chromawin.app',
+        customerEmail: email || 'player@arkingwin.app',
         env: gatewayConfig.cashfreeEnv,
       });
 

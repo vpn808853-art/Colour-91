@@ -1110,7 +1110,7 @@ export function AdminPanel({
                             maxLength={80}
                             value={gwMerchantName}
                             onChange={(e) => setGwMerchantName(e.target.value)}
-                            placeholder="ChromaWin Wallet"
+                            placeholder="ArkingWin Wallet"
                             className="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-slate-900 focus:outline-none text-sm font-medium text-slate-900"
                           />
                         </div>
